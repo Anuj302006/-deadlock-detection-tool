@@ -1,0 +1,841 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Deadlock Detection Tool</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.8.5/d3.min.js"></script>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Orbitron:wght@400;700;900&display=swap');
+
+  :root {
+    --bg: #050a0f;
+    --panel: #0a1520;
+    --border: #0f3460;
+    --accent: #00d4ff;
+    --danger: #ff3c5a;
+    --safe: #00ff9d;
+    --warn: #ffb700;
+    --text: #c8e6f0;
+    --muted: #4a7a8a;
+    --glow: 0 0 12px rgba(0,212,255,0.4);
+    --glow-danger: 0 0 12px rgba(255,60,90,0.5);
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Share Tech Mono', monospace;
+    min-height: 100vh;
+    background-image:
+      radial-gradient(ellipse at 20% 20%, rgba(0,100,180,0.08) 0%, transparent 60%),
+      radial-gradient(ellipse at 80% 80%, rgba(0,212,255,0.05) 0%, transparent 60%),
+      repeating-linear-gradient(0deg, transparent, transparent 40px, rgba(0,212,255,0.015) 40px, rgba(0,212,255,0.015) 41px),
+      repeating-linear-gradient(90deg, transparent, transparent 40px, rgba(0,212,255,0.015) 40px, rgba(0,212,255,0.015) 41px);
+  }
+
+  header {
+    text-align: center;
+    padding: 32px 20px 20px;
+    border-bottom: 1px solid var(--border);
+    background: linear-gradient(180deg, rgba(0,50,100,0.3) 0%, transparent 100%);
+  }
+
+  header h1 {
+    font-family: 'Orbitron', sans-serif;
+    font-size: clamp(1.4rem, 4vw, 2.4rem);
+    font-weight: 900;
+    color: var(--accent);
+    text-shadow: var(--glow);
+    letter-spacing: 0.08em;
+  }
+
+  header p {
+    color: var(--muted);
+    font-size: 0.82rem;
+    margin-top: 6px;
+    letter-spacing: 0.1em;
+  }
+
+  .container {
+    max-width: 1300px;
+    margin: 0 auto;
+    padding: 24px 16px;
+    display: grid;
+    grid-template-columns: 380px 1fr;
+    gap: 20px;
+  }
+
+  @media (max-width: 900px) {
+    .container { grid-template-columns: 1fr; }
+  }
+
+  .panel {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 20px;
+  }
+
+  .panel-title {
+    font-family: 'Orbitron', sans-serif;
+    font-size: 0.75rem;
+    color: var(--accent);
+    letter-spacing: 0.2em;
+    text-transform: uppercase;
+    margin-bottom: 16px;
+    padding-bottom: 10px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .panel-title::before {
+    content: '';
+    width: 3px; height: 14px;
+    background: var(--accent);
+    box-shadow: var(--glow);
+    display: inline-block;
+  }
+
+  label {
+    display: block;
+    font-size: 0.75rem;
+    color: var(--muted);
+    margin-bottom: 5px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+  }
+
+  input, select {
+    width: 100%;
+    background: rgba(0,212,255,0.04);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    color: var(--text);
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 0.85rem;
+    padding: 9px 12px;
+    outline: none;
+    transition: border-color 0.2s, box-shadow 0.2s;
+    margin-bottom: 14px;
+  }
+
+  input:focus, select:focus {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 2px rgba(0,212,255,0.15);
+  }
+
+  .row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+
+  button {
+    font-family: 'Orbitron', sans-serif;
+    font-size: 0.7rem;
+    letter-spacing: 0.15em;
+    text-transform: uppercase;
+    padding: 10px 16px;
+    border-radius: 4px;
+    border: none;
+    cursor: pointer;
+    transition: all 0.2s;
+    font-weight: 700;
+  }
+
+  .btn-primary {
+    background: var(--accent);
+    color: #000;
+    width: 100%;
+    margin-bottom: 8px;
+  }
+  .btn-primary:hover { box-shadow: var(--glow); transform: translateY(-1px); }
+
+  .btn-detect {
+    background: linear-gradient(135deg, #ff3c5a, #c0003c);
+    color: #fff;
+    width: 100%;
+    padding: 14px;
+    font-size: 0.8rem;
+    margin-top: 6px;
+    box-shadow: var(--glow-danger);
+  }
+  .btn-detect:hover { transform: translateY(-2px); box-shadow: 0 0 20px rgba(255,60,90,0.6); }
+
+  .btn-reset {
+    background: transparent;
+    color: var(--muted);
+    border: 1px solid var(--border);
+    width: 100%;
+    padding: 10px;
+    margin-top: 4px;
+  }
+  .btn-reset:hover { color: var(--text); border-color: var(--muted); }
+
+  .list-box {
+    background: rgba(0,0,0,0.3);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 10px;
+    margin-bottom: 14px;
+    min-height: 60px;
+    max-height: 140px;
+    overflow-y: auto;
+  }
+
+  .tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    background: rgba(0,212,255,0.1);
+    border: 1px solid rgba(0,212,255,0.3);
+    border-radius: 3px;
+    padding: 3px 8px;
+    font-size: 0.75rem;
+    margin: 3px;
+    color: var(--accent);
+  }
+
+  .tag .remove {
+    cursor: pointer;
+    color: var(--danger);
+    font-weight: bold;
+    font-size: 0.9rem;
+    line-height: 1;
+  }
+
+  .alloc-entry {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 8px;
+    flex-wrap: wrap;
+  }
+
+  .alloc-entry select, .alloc-entry input {
+    flex: 1;
+    margin-bottom: 0;
+    min-width: 80px;
+  }
+
+  .alloc-tag {
+    background: rgba(255,183,0,0.1);
+    border: 1px solid rgba(255,183,0,0.3);
+    color: var(--warn);
+    border-radius: 3px;
+    padding: 4px 10px;
+    font-size: 0.75rem;
+    margin: 2px;
+    display: inline-block;
+  }
+
+  .right-col { display: flex; flex-direction: column; gap: 20px; }
+
+  #graph-container {
+    width: 100%;
+    height: 360px;
+    background: rgba(0,0,0,0.3);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    overflow: hidden;
+    position: relative;
+  }
+
+  #graph-container svg { width: 100%; height: 100%; }
+
+  .result-box {
+    padding: 16px;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: rgba(0,0,0,0.2);
+  }
+
+  .result-box.deadlock {
+    border-color: var(--danger);
+    background: rgba(255,60,90,0.06);
+    box-shadow: var(--glow-danger);
+  }
+
+  .result-box.safe {
+    border-color: var(--safe);
+    background: rgba(0,255,157,0.05);
+    box-shadow: 0 0 12px rgba(0,255,157,0.2);
+  }
+
+  .result-title {
+    font-family: 'Orbitron', sans-serif;
+    font-size: 1rem;
+    font-weight: 900;
+    margin-bottom: 10px;
+  }
+
+  .result-title.red { color: var(--danger); text-shadow: var(--glow-danger); }
+  .result-title.green { color: var(--safe); text-shadow: 0 0 10px rgba(0,255,157,0.4); }
+  .result-title.grey { color: var(--muted); }
+
+  .cycle-display {
+    font-size: 0.82rem;
+    color: var(--danger);
+    margin: 8px 0;
+    padding: 8px 12px;
+    background: rgba(255,60,90,0.08);
+    border-left: 3px solid var(--danger);
+    border-radius: 0 4px 4px 0;
+  }
+
+  .strategy-list { margin-top: 12px; }
+  .strategy-item {
+    display: flex;
+    gap: 10px;
+    align-items: flex-start;
+    padding: 8px 0;
+    border-bottom: 1px solid rgba(255,255,255,0.05);
+    font-size: 0.8rem;
+  }
+  .strategy-item:last-child { border-bottom: none; }
+
+  .strategy-num {
+    background: var(--accent);
+    color: #000;
+    font-family: 'Orbitron', sans-serif;
+    font-weight: 700;
+    font-size: 0.65rem;
+    width: 20px; height: 20px;
+    border-radius: 50%;
+    display: flex; align-items: center; justify-content: center;
+    flex-shrink: 0;
+    margin-top: 1px;
+  }
+
+  .matrix-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.78rem;
+    margin-top: 8px;
+  }
+  .matrix-table th {
+    background: rgba(0,212,255,0.1);
+    color: var(--accent);
+    padding: 6px 10px;
+    text-align: left;
+    font-family: 'Orbitron', sans-serif;
+    font-size: 0.65rem;
+    letter-spacing: 0.1em;
+    border-bottom: 1px solid var(--border);
+  }
+  .matrix-table td {
+    padding: 6px 10px;
+    border-bottom: 1px solid rgba(255,255,255,0.04);
+    color: var(--text);
+  }
+
+  .badge {
+    display: inline-block;
+    padding: 2px 8px;
+    border-radius: 3px;
+    font-size: 0.7rem;
+    font-family: 'Orbitron', sans-serif;
+    font-weight: 700;
+  }
+  .badge-red { background: rgba(255,60,90,0.2); color: var(--danger); border: 1px solid var(--danger); }
+  .badge-green { background: rgba(0,255,157,0.15); color: var(--safe); border: 1px solid var(--safe); }
+
+  .empty-hint {
+    color: var(--muted);
+    font-size: 0.78rem;
+    text-align: center;
+    padding: 20px;
+    letter-spacing: 0.05em;
+  }
+
+  ::-webkit-scrollbar { width: 4px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+
+  .section-sep {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 14px 0;
+  }
+
+  .legend {
+    display: flex;
+    gap: 16px;
+    flex-wrap: wrap;
+    font-size: 0.72rem;
+    color: var(--muted);
+    margin-top: 8px;
+    padding: 8px 0;
+  }
+  .legend-item { display: flex; align-items: center; gap: 5px; }
+  .legend-dot { width: 10px; height: 10px; border-radius: 50%; }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>&#9888; DEADLOCK DETECTION TOOL</h1>
+  <p>PROCESS DEPENDENCY &amp; RESOURCE ALLOCATION ANALYZER &mdash; CSE316 OS PROJECT</p>
+</header>
+
+<div class="container">
+
+  <!-- LEFT PANEL -->
+  <div style="display:flex;flex-direction:column;gap:16px;">
+
+    <!-- Processes -->
+    <div class="panel">
+      <div class="panel-title">01 &mdash; Processes</div>
+      <label>Process Name</label>
+      <div class="row">
+        <input type="text" id="proc-name" placeholder="e.g. P1" maxlength="6"/>
+        <button class="btn-primary" onclick="addProcess()">+ Add</button>
+      </div>
+      <label>Added Processes</label>
+      <div class="list-box" id="proc-list">
+        <div class="empty-hint">No processes added yet</div>
+      </div>
+    </div>
+
+    <!-- Resources -->
+    <div class="panel">
+      <div class="panel-title">02 &mdash; Resources</div>
+      <label>Resource Name</label>
+      <div class="row">
+        <input type="text" id="res-name" placeholder="e.g. R1" maxlength="6"/>
+        <button class="btn-primary" onclick="addResource()">+ Add</button>
+      </div>
+      <label>Instances (how many copies of this resource)</label>
+      <input type="number" id="res-instances" placeholder="e.g. 1" min="1" value="1"/>
+      <label>Added Resources</label>
+      <div class="list-box" id="res-list">
+        <div class="empty-hint">No resources added yet</div>
+      </div>
+    </div>
+
+    <!-- Allocations -->
+    <div class="panel">
+      <div class="panel-title">03 &mdash; Allocations &amp; Requests</div>
+
+      <label>Allocation: Resource currently HELD by Process</label>
+      <div class="alloc-entry">
+        <select id="alloc-res"></select>
+        <span style="color:var(--muted);font-size:0.8rem">&rarr;</span>
+        <select id="alloc-proc"></select>
+        <button class="btn-primary" style="flex:0;padding:9px 12px;margin-bottom:0" onclick="addAllocation()">+</button>
+      </div>
+      <div class="list-box" id="alloc-list">
+        <div class="empty-hint">No allocations added</div>
+      </div>
+
+      <hr class="section-sep"/>
+
+      <label>Request: Process WAITING for Resource</label>
+      <div class="alloc-entry">
+        <select id="req-proc"></select>
+        <span style="color:var(--muted);font-size:0.8rem">&rarr;</span>
+        <select id="req-res"></select>
+        <button class="btn-primary" style="flex:0;padding:9px 12px;margin-bottom:0" onclick="addRequest()">+</button>
+      </div>
+      <div class="list-box" id="req-list">
+        <div class="empty-hint">No requests added</div>
+      </div>
+    </div>
+
+    <!-- Actions -->
+    <div class="panel">
+      <div class="panel-title">04 &mdash; Run Analysis</div>
+      <button class="btn-detect" onclick="detectDeadlock()">&#9889; DETECT DEADLOCK</button>
+      <button class="btn-reset" onclick="resetAll()">&#8635; Reset Everything</button>
+    </div>
+
+  </div>
+
+  <!-- RIGHT PANEL -->
+  <div class="right-col">
+
+    <!-- Graph -->
+    <div class="panel">
+      <div class="panel-title">Resource Allocation Graph (RAG)</div>
+      <div id="graph-container">
+        <div class="empty-hint" id="graph-hint" style="padding-top:140px">Add processes &amp; resources, then click Detect Deadlock</div>
+        <svg id="rag-svg"></svg>
+      </div>
+      <div class="legend">
+        <div class="legend-item"><div class="legend-dot" style="background:#00d4ff"></div> Process (Circle)</div>
+        <div class="legend-item"><div class="legend-dot" style="background:#ffb700;border-radius:2px"></div> Resource (Square)</div>
+        <div class="legend-item"><div class="legend-dot" style="background:#00ff9d"></div> Allocation R&rarr;P</div>
+        <div class="legend-item"><div class="legend-dot" style="background:#ff3c5a"></div> Request P&rarr;R</div>
+      </div>
+    </div>
+
+    <!-- Result -->
+    <div class="panel result-box" id="result-box">
+      <div class="result-title grey" id="result-title">&#8987; AWAITING ANALYSIS</div>
+      <div id="result-body" style="font-size:0.82rem;color:var(--muted)">
+        Add processes, resources, allocations and requests &mdash; then click Detect Deadlock.
+      </div>
+    </div>
+
+    <!-- Matrix Table -->
+    <div class="panel" id="matrix-panel" style="display:none">
+      <div class="panel-title">Process State Matrix</div>
+      <table class="matrix-table" id="matrix-table"></table>
+    </div>
+
+  </div>
+</div>
+
+<script>
+// ─── State ───────────────────────────────────────────────
+const state = {
+  processes: [],
+  resources: {},
+  allocations: [],
+  requests: []
+};
+
+// ─── Refresh Dropdowns ───────────────────────────────────
+function refreshDropdowns() {
+  ['alloc-res','req-res'].forEach(id => {
+    const el = document.getElementById(id);
+    el.innerHTML = Object.keys(state.resources).length
+      ? Object.keys(state.resources).map(r=>`<option value="${r}">${r}</option>`).join('')
+      : '<option value="">-- no resources --</option>';
+  });
+  ['alloc-proc','req-proc'].forEach(id => {
+    const el = document.getElementById(id);
+    el.innerHTML = state.processes.length
+      ? state.processes.map(p=>`<option value="${p}">${p}</option>`).join('')
+      : '<option value="">-- no processes --</option>';
+  });
+}
+
+// ─── Process ─────────────────────────────────────────────
+function addProcess() {
+  const input = document.getElementById('proc-name');
+  const name = input.value.trim().toUpperCase();
+  if (!name) return alert('Enter a process name!');
+  if (state.processes.includes(name)) return alert('Process already exists!');
+  state.processes.push(name);
+  input.value = '';
+  renderProcList();
+  refreshDropdowns();
+}
+function removeProcess(i) {
+  const p = state.processes[i];
+  state.processes.splice(i,1);
+  state.allocations = state.allocations.filter(a=>a.proc!==p);
+  state.requests = state.requests.filter(r=>r.proc!==p);
+  renderProcList(); renderAllocList(); renderReqList();
+  refreshDropdowns();
+}
+function renderProcList() {
+  const el = document.getElementById('proc-list');
+  if (!state.processes.length) { el.innerHTML = '<div class="empty-hint">No processes added yet</div>'; return; }
+  el.innerHTML = state.processes.map((p,i) =>
+    `<span class="tag">${p} <span class="remove" onclick="removeProcess(${i})">x</span></span>`
+  ).join('');
+}
+
+// ─── Resource ────────────────────────────────────────────
+function addResource() {
+  const nameEl = document.getElementById('res-name');
+  const instEl = document.getElementById('res-instances');
+  const name = nameEl.value.trim().toUpperCase();
+  const inst = parseInt(instEl.value) || 1;
+  if (!name) return alert('Enter a resource name!');
+  if (state.resources[name] !== undefined) return alert('Resource already exists!');
+  state.resources[name] = inst;
+  nameEl.value = ''; instEl.value = '1';
+  renderResourceList();
+  refreshDropdowns();
+}
+function renderResourceList() {
+  const el = document.getElementById('res-list');
+  const keys = Object.keys(state.resources);
+  if (!keys.length) { el.innerHTML = '<div class="empty-hint">No resources added yet</div>'; return; }
+  el.innerHTML = keys.map(r =>
+    `<span class="tag">${r} (x${state.resources[r]}) <span class="remove" onclick="removeResource('${r}')">x</span></span>`
+  ).join('');
+}
+function removeResource(name) {
+  delete state.resources[name];
+  state.allocations = state.allocations.filter(a=>a.res!==name);
+  state.requests = state.requests.filter(r=>r.res!==name);
+  renderResourceList(); renderAllocList(); renderReqList();
+  refreshDropdowns();
+}
+
+// ─── Allocation ──────────────────────────────────────────
+function addAllocation() {
+  const res = document.getElementById('alloc-res').value;
+  const proc = document.getElementById('alloc-proc').value;
+  if (!res || !proc) return alert('Select resource and process!');
+  if (state.allocations.find(a=>a.res===res&&a.proc===proc)) return alert('Already exists!');
+  state.allocations.push({res, proc});
+  renderAllocList();
+}
+function removeAllocation(i) { state.allocations.splice(i,1); renderAllocList(); }
+function renderAllocList() {
+  const el = document.getElementById('alloc-list');
+  if (!state.allocations.length) { el.innerHTML = '<div class="empty-hint">No allocations added</div>'; return; }
+  el.innerHTML = state.allocations.map((a,i) =>
+    `<span class="alloc-tag">${a.res} -> ${a.proc} <span class="remove" onclick="removeAllocation(${i})">x</span></span>`
+  ).join('');
+}
+
+// ─── Request ─────────────────────────────────────────────
+function addRequest() {
+  const proc = document.getElementById('req-proc').value;
+  const res = document.getElementById('req-res').value;
+  if (!res || !proc) return alert('Select process and resource!');
+  if (state.requests.find(r=>r.proc===proc&&r.res===res)) return alert('Already exists!');
+  state.requests.push({proc, res});
+  renderReqList();
+}
+function removeRequest(i) { state.requests.splice(i,1); renderReqList(); }
+function renderReqList() {
+  const el = document.getElementById('req-list');
+  if (!state.requests.length) { el.innerHTML = '<div class="empty-hint">No requests added</div>'; return; }
+  el.innerHTML = state.requests.map((r,i) =>
+    `<span class="alloc-tag" style="border-color:rgba(255,60,90,0.4);color:#ff3c5a">${r.proc} -> ${r.res} <span class="remove" onclick="removeRequest(${i})">x</span></span>`
+  ).join('');
+}
+
+// ─── DEADLOCK DETECTION ──────────────────────────────────
+function detectDeadlock() {
+  if (!state.processes.length) return alert('Add at least one process!');
+  if (!Object.keys(state.resources).length) return alert('Add at least one resource!');
+
+  const allNodes = [...state.processes, ...Object.keys(state.resources)];
+  const adj = {};
+  allNodes.forEach(n => adj[n] = []);
+  state.allocations.forEach(a => adj[a.res].push(a.proc));
+  state.requests.forEach(r => adj[r.proc].push(r.res));
+
+  const visited = {}, recStack = {};
+  let deadlockCycles = [];
+
+  function dfs(node, path) {
+    visited[node] = true;
+    recStack[node] = true;
+    for (const neighbor of (adj[node] || [])) {
+      if (!visited[neighbor]) {
+        dfs(neighbor, [...path, neighbor]);
+      } else if (recStack[neighbor]) {
+        const cycleStart = neighbor;
+        const cycleIdx = path.indexOf(cycleStart);
+        const cycle = cycleIdx !== -1 ? path.slice(cycleIdx) : [cycleStart, node];
+        cycle.push(cycleStart);
+        if (cycle.some(n => state.processes.includes(n)) &&
+            cycle.some(n => Object.keys(state.resources).includes(n))) {
+          const cycleKey = [...cycle].sort().join(',');
+          if (!deadlockCycles.find(c => [...c].sort().join(',') === cycleKey)) {
+            deadlockCycles.push([...cycle]);
+          }
+        }
+      }
+    }
+    recStack[node] = false;
+  }
+
+  allNodes.forEach(n => { if (!visited[n]) dfs(n, [n]); });
+
+  drawGraph(deadlockCycles);
+  showResult(deadlockCycles);
+  showMatrix(deadlockCycles);
+}
+
+// ─── DRAW GRAPH ──────────────────────────────────────────
+function drawGraph(cycles) {
+  const svgEl = document.getElementById('rag-svg');
+  svgEl.innerHTML = '';
+  document.getElementById('graph-hint').style.display = 'none';
+
+  const cycleNodes = new Set(cycles.flat());
+  const cycleEdgeSet = new Set();
+  cycles.forEach(cycle => {
+    for (let i = 0; i < cycle.length - 1; i++) {
+      cycleEdgeSet.add(cycle[i] + '|' + cycle[i+1]);
+    }
+  });
+
+  const width = svgEl.clientWidth || 680;
+  const height = svgEl.clientHeight || 360;
+
+  const svg = d3.select('#rag-svg').attr('viewBox', `0 0 ${width} ${height}`);
+
+  const defs = svg.append('defs');
+  [
+    {id:'arrow-alloc', color:'#00ff9d'},
+    {id:'arrow-req',   color:'#ff6b6b'},
+    {id:'arrow-cycle', color:'#ff3c5a'}
+  ].forEach(({id, color}) => {
+    defs.append('marker')
+      .attr('id', id)
+      .attr('viewBox','0 -4 10 8')
+      .attr('refX', 20).attr('refY', 0)
+      .attr('markerWidth', 6).attr('markerHeight', 6)
+      .attr('orient', 'auto')
+      .append('path').attr('d','M0,-4L10,0L0,4').attr('fill', color);
+  });
+
+  const nodes = [
+    ...state.processes.map(p => ({id:p, type:'process'})),
+    ...Object.keys(state.resources).map(r => ({id:r, type:'resource', inst:state.resources[r]}))
+  ];
+  const links = [
+    ...state.allocations.map(a => ({source:a.res, target:a.proc, type:'alloc'})),
+    ...state.requests.map(r => ({source:r.proc, target:r.res, type:'req'}))
+  ];
+
+  const sim = d3.forceSimulation(nodes)
+    .force('link', d3.forceLink(links).id(d=>d.id).distance(120))
+    .force('charge', d3.forceManyBody().strength(-300))
+    .force('center', d3.forceCenter(width/2, height/2))
+    .force('collision', d3.forceCollide(45));
+
+  const link = svg.append('g').selectAll('line').data(links).enter().append('line')
+    .attr('stroke', d => {
+      const s = typeof d.source === 'object' ? d.source.id : d.source;
+      const t = typeof d.target === 'object' ? d.target.id : d.target;
+      return cycleEdgeSet.has(s+'|'+t) ? '#ff3c5a' : (d.type==='alloc' ? '#00ff9d' : '#ff6b6b');
+    })
+    .attr('stroke-width', d => {
+      const s = typeof d.source === 'object' ? d.source.id : d.source;
+      const t = typeof d.target === 'object' ? d.target.id : d.target;
+      return cycleEdgeSet.has(s+'|'+t) ? 2.5 : 1.5;
+    })
+    .attr('stroke-opacity', 0.85)
+    .attr('marker-end', d => {
+      const s = typeof d.source === 'object' ? d.source.id : d.source;
+      const t = typeof d.target === 'object' ? d.target.id : d.target;
+      return cycleEdgeSet.has(s+'|'+t) ? 'url(#arrow-cycle)' : `url(#arrow-${d.type})`;
+    });
+
+  const node = svg.append('g').selectAll('g').data(nodes).enter().append('g')
+    .call(d3.drag()
+      .on('start', (e,d) => { if(!e.active) sim.alphaTarget(0.3).restart(); d.fx=d.x; d.fy=d.y; })
+      .on('drag',  (e,d) => { d.fx=e.x; d.fy=e.y; })
+      .on('end',   (e,d) => { if(!e.active) sim.alphaTarget(0); d.fx=null; d.fy=null; }));
+
+  node.each(function(d) {
+    const g = d3.select(this);
+    const inCycle = cycleNodes.has(d.id);
+    if (d.type === 'process') {
+      g.append('circle').attr('r', 26)
+        .attr('fill', inCycle ? 'rgba(255,60,90,0.2)' : 'rgba(0,212,255,0.1)')
+        .attr('stroke', inCycle ? '#ff3c5a' : '#00d4ff')
+        .attr('stroke-width', inCycle ? 3 : 1.5);
+    } else {
+      g.append('rect').attr('x',-22).attr('y',-22).attr('width',44).attr('height',44).attr('rx',4)
+        .attr('fill', inCycle ? 'rgba(255,60,90,0.2)' : 'rgba(255,183,0,0.1)')
+        .attr('stroke', inCycle ? '#ff3c5a' : '#ffb700')
+        .attr('stroke-width', inCycle ? 3 : 1.5);
+      const inst = Math.min(d.inst||1, 4);
+      for (let i=0; i<inst; i++) {
+        g.append('circle')
+          .attr('cx', -8 + (i%2)*16).attr('cy', -6 + Math.floor(i/2)*14).attr('r', 4)
+          .attr('fill', inCycle ? '#ff3c5a' : '#ffb700').attr('opacity', 0.8);
+      }
+    }
+    g.append('text')
+      .attr('text-anchor','middle').attr('dy','38px')
+      .attr('fill', inCycle ? '#ff3c5a' : (d.type==='process' ? '#00d4ff' : '#ffb700'))
+      .attr('font-family','Share Tech Mono,monospace').attr('font-size','12px').attr('font-weight','bold')
+      .text(d.id);
+  });
+
+  sim.on('tick', () => {
+    link
+      .attr('x1', d=>d.source.x).attr('y1', d=>d.source.y)
+      .attr('x2', d=>d.target.x).attr('y2', d=>d.target.y);
+    node.attr('transform', d =>
+      `translate(${Math.max(35,Math.min(width-35,d.x))},${Math.max(35,Math.min(height-35,d.y))})`);
+  });
+}
+
+// ─── SHOW RESULT ─────────────────────────────────────────
+function showResult(cycles) {
+  const box   = document.getElementById('result-box');
+  const title = document.getElementById('result-title');
+  const body  = document.getElementById('result-body');
+
+  if (cycles.length > 0) {
+    box.className = 'panel result-box deadlock';
+    title.className = 'result-title red';
+    title.textContent = 'DEADLOCK DETECTED';
+
+    const cycleHtml = cycles.map((c,i) =>
+      `<div class="cycle-display">Cycle ${i+1}: ${c.join(' -> ')}</div>`
+    ).join('');
+
+    const strategies = [
+      { t:'Process Termination',    d:`Terminate process <strong>${cycles[0].find(n=>state.processes.includes(n))}</strong> to break the circular wait. Restart after resources are freed.` },
+      { t:'Resource Preemption',    d:`Preempt resource <strong>${cycles[0].find(n=>Object.keys(state.resources).includes(n))}</strong> from its current holder and give it to the waiting process.` },
+      { t:'Rollback',               d:`Roll back one or more processes to a previously saved safe checkpoint and release all their held resources.` },
+      { t:'Resource Ordering',      d:`Enforce a fixed global ordering of resources. All processes must request resources only in ascending order to prevent circular wait.` },
+      { t:"Banker's Algorithm",     d:`Apply Banker's Algorithm before every allocation to check if the system will remain in a safe state after granting the request.` },
+    ];
+
+    body.innerHTML = `
+      <p style="color:var(--muted);font-size:0.8rem;margin-bottom:8px">Circular wait detected. ${cycles.length} deadlock cycle(s) found:</p>
+      ${cycleHtml}
+      <div class="strategy-list">
+        <div style="color:var(--warn);font-family:Orbitron,sans-serif;font-size:0.7rem;letter-spacing:0.15em;margin:12px 0 8px">RESOLUTION STRATEGIES</div>
+        ${strategies.map((s,i)=>`
+          <div class="strategy-item">
+            <div class="strategy-num">${i+1}</div>
+            <div><strong style="color:var(--accent)">${s.t}:</strong><br/>
+            <span style="color:var(--muted)">${s.d}</span></div>
+          </div>`).join('')}
+      </div>`;
+  } else {
+    box.className = 'panel result-box safe';
+    title.className = 'result-title green';
+    title.textContent = 'NO DEADLOCK - SYSTEM IS SAFE';
+    body.innerHTML = `
+      <p style="color:var(--muted);font-size:0.82rem">No circular wait conditions detected. All processes can eventually complete execution.</p>
+      <div style="margin-top:12px;padding:10px 14px;background:rgba(0,255,157,0.06);border-left:3px solid var(--safe);border-radius:0 4px 4px 0;font-size:0.8rem;color:var(--safe)">
+        System State: SAFE - Resources can be allocated and released without circular dependency.
+      </div>`;
+  }
+}
+
+// ─── MATRIX ──────────────────────────────────────────────
+function showMatrix(cycles) {
+  document.getElementById('matrix-panel').style.display = 'block';
+  const deadlockProcs = new Set(cycles.flat().filter(n=>state.processes.includes(n)));
+  const rows = state.processes.map(p => {
+    const holds = state.allocations.filter(a=>a.proc===p).map(a=>a.res).join(', ') || '-';
+    const waits = state.requests.filter(r=>r.proc===p).map(r=>r.res).join(', ') || '-';
+    const badge = deadlockProcs.has(p)
+      ? `<span class="badge badge-red">DEADLOCKED</span>`
+      : `<span class="badge badge-green">SAFE</span>`;
+    return `<tr><td>${p}</td><td>${holds}</td><td>${waits}</td><td>${badge}</td></tr>`;
+  }).join('');
+  document.getElementById('matrix-table').innerHTML = `
+    <thead><tr><th>Process</th><th>Holds Resources</th><th>Waiting For</th><th>Status</th></tr></thead>
+    <tbody>${rows}</tbody>`;
+}
+
+// ─── RESET ───────────────────────────────────────────────
+function resetAll() {
+  state.processes = []; state.resources = {}; state.allocations = []; state.requests = [];
+  renderProcList(); renderResourceList(); renderAllocList(); renderReqList();
+  refreshDropdowns();
+  document.getElementById('rag-svg').innerHTML = '';
+  document.getElementById('graph-hint').style.display = 'block';
+  document.getElementById('result-box').className = 'panel result-box';
+  document.getElementById('result-title').className = 'result-title grey';
+  document.getElementById('result-title').textContent = 'AWAITING ANALYSIS';
+  document.getElementById('result-body').innerHTML = 'Add processes, resources, allocations and requests - then click Detect Deadlock.';
+  document.getElementById('matrix-panel').style.display = 'none';
+}
+
+refreshDropdowns();
+</script>
+</body>
+</html>
